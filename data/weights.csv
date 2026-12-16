@@ -1,0 +1,7 @@
+scenario,red,cp,rho
+balanced,1,1,-1
+red_only,1,0,0
+cp_only,0,1,0
+density_only,0,0,-1
+red_cp,1,1,0
+cp_density,0,1,-1

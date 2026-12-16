@@ -1,10 +1,12 @@
 $title Multi-objective solvent screening by group counts
 * Run from the repository root. See docs/model.md for the two specifications.
+$if not set scenario $set scenario balanced
 $if not set mode $set mode replay
 $if not set top $set top 1
 $if not set engine $set engine baron
 
 Sets
+    scenario / balanced, red_only, cp_only, density_only, red_cp, cp_density /
     g    molecular groups / CH3, CH2, CH, C, 'CH=CH', 'CH=C', 'C=C', OH,
           COOH, CHO, CH3COO, CH2COO, CHCOO, CH3O, CH2O, CH2NH2, CHNH2,
           CH3NH, CH2NH, CHNH, CH3N, CH2N, CH2NO2, CHNO2, CNO2, 'CON(CH3)2',
@@ -14,6 +16,17 @@ Sets
     used(k)  ranks excluded by integer cuts;
 Alias (g,j), (k,prev);
 
+* Signed weights from the equal-weight baseline and report Table 3.1.
+Table w(scenario,*)
+$ondelim
+$include data/weights.csv
+$offdelim
+;
+$ifthenI %scenario% == balanced
+$set outfile %engine%-%mode%.csv
+$else
+$set outfile %engine%-%mode%-%scenario%.csv
+$endif
 Table coef(g,*) first-order coefficients from the project appendix
 $ondelim
 $include data/groups.csv
@@ -70,8 +83,9 @@ distance.. sqr(3.3*red) =e= sum(a,scale(a)*sqr(diff(a)));
 heat.. cp =e= sum(g,coef(g,'cp')*n(g));
 molarVolume.. volume =e= 0.0123 + sum(g,coef(g,'vm')*n(g));
 reciprocal.. density * volume =e= 1;
-objective.. score =e= (red-0.0716)/0.9284 + (cp-427.6)/294.15
-                      - (density-3.8956)/2.6361;
+objective.. score =e= w('%scenario%','red')*(red-0.0716)/0.9284
+                    + w('%scenario%','cp')*(cp-427.6)/294.15
+                    + w('%scenario%','rho')*(density-3.8956)/2.6361;
 
 * To differ from a past vector, add a group or change a positive count.
 down(prev,g)$(used(prev) and incumbent(prev,g))..
@@ -86,7 +100,7 @@ used(k) = no;
 incumbent(k,g) = 0;
 Model design / all /;
 option minlp = %engine%, optcr = 0, optca = 1e-7, limrow = 0, limcol = 0;
-File out / '%engine%-%mode%.csv' /;
+File out / '%outfile%' /;
 out.pc = 5;
 out.pw = 1024;
 put out 'rank','score','red','cp','rho','tb','tm';

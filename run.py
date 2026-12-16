@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 
 from screen import screen
-from shortlist import PRIORITIES, regret, select
+from sensitivity import WEIGHTS, analyse, evaluate, write_analysis
 
 
 def export(pool, indices, path):
@@ -21,58 +21,58 @@ def export(pool, indices, path):
             writer.writerow([i + 1, *(f"{v:.9f}" for v in values), *pool.counts[i]])
 
 
-def verify(pool, path):
+def verify(pool, path, scenario="balanced"):
     """Compare a top-k GAMS export against the independently ordered designs."""
     with path.open(newline="") as source:
         rows = list(csv.DictReader(source))
     if not rows or len(rows) > len(pool.counts):
         raise ValueError("Expected a nonempty top-k export.")
-    for i, row in enumerate(rows):
-        if int(row["rank"]) != i + 1:
+    scores, ranks = evaluate(pool, WEIGHTS[scenario])
+    seen = set()
+    ordered = np.sort(ranks)
+    for pos, row in enumerate(rows):
+        if int(row["rank"]) != pos + 1:
             raise ValueError("Expected consecutive ranks starting at 1.")
         counts = [int(row[name]) for name in pool.names]
         metrics = [float(row[name]) for name in ("score", "red", "cp", "rho", "tb", "tm")]
-        np.testing.assert_array_equal(counts, pool.counts[i])
-        np.testing.assert_allclose(metrics, [pool.score[i], *pool.properties[i]], rtol=0, atol=2e-5)
+        ids = np.flatnonzero((pool.counts == counts).all(axis=1))
+        if len(ids) != 1:
+            raise ValueError("Solver returned a design outside the feasible pool.")
+        i = ids[0]
+        if i in seen or ranks[i] != ordered[pos]:
+            raise ValueError("Solver and independent rankings disagree.")
+        seen.add(i)
+        np.testing.assert_allclose(metrics, [scores[i], *pool.properties[i]], rtol=0, atol=2e-5)
     return len(rows)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mode", choices=["replay", "paper"], default="replay")
-    parser.add_argument("--budget", type=int, default=3, help="number of candidates to test")
-    parser.add_argument("--check", type=Path, help="check a fresh GAMS export")
-    parser.add_argument("--output", type=Path, help="optional CSV output directory")
+    parser.add_argument(
+        "--scenario", choices=WEIGHTS, default="balanced", help="weights for --check"
+    )
+    parser.add_argument("--check", type=Path, help="compare a GAMS CSV against Python")
+    parser.add_argument(
+        "--output", type=Path, help="export the frontier, winners and complete rankings"
+    )
     args = parser.parse_args()
-
     pool = screen(args.mode)
+    scores, ranks = analyse(pool)
     front = pool.pareto()
-    loss = regret(pool)
-    if not 1 <= args.budget <= len(front):
-        parser.error(f"Choose a budget from 1 to {len(front)} on this frontier.")
-    chosen = front[select(loss[:, front], args.budget)]
-    penalty = loss[:, chosen].min(axis=1)
-    print(f"{args.mode} | {len(pool.counts):,} feasible vectors | {len(front)} nondominated")
-    print("Rank     RED       Cp      Density    Tb (K)   Tm (K)    Group counts")
-    for i in chosen:
-        red, cp, rho, tb, tm = pool.properties[i]
-        groups = "  ".join(f"{name} x{n}" for name, n in zip(pool.names, pool.counts[i]) if n)
-        print(
-            f"{i + 1:4}   {red:6.4f}   {cp:6.2f}    {rho:7.4f}   {tb:7.2f}  {tm:7.2f}    {groups}"
-        )
-    print(f"Worst regret {penalty.max():.6f} | Mean regret {penalty.mean():.6f}")
+    print(f"{args.mode} | {len(ranks):,} feasible combinations | {len(front)} Pareto-efficient")
+    print("Scenario          Balanced rank      RED       Cp       Density")
+    for j, name in enumerate(WEIGHTS):
+        for i in np.flatnonzero(ranks[:, j] == 1):
+            red, cp, density = pool.properties[i, :3]
+            print(f"{name:17} {i + 1:13}  {red:8.4f}  {cp:7.2f}    {density:8.4f}")
+    print(f"{np.count_nonzero((ranks == 1).any(axis=1))} distinct winners")
     if args.check:
-        verified = verify(pool, args.check)
-        print(f"Verified {verified} solver rows.")
+        count = verify(pool, args.check, args.scenario)
+        print(f"Verified {count} solver rows for {args.scenario}.")
     if args.output:
-        args.output.mkdir(exist_ok=True, parents=True)
+        write_analysis(pool, scores, ranks, args.output, args.mode)
         export(pool, front, args.output / f"{args.mode}-frontier.csv")
-        with (args.output / f"{args.mode}-budget{args.budget}.csv").open("w", newline="") as out:
-            writer = csv.writer(out, lineterminator="\n")
-            writer.writerow(["scenario", "unrestricted_rank", "shortlist_rank", "regret"])
-            for s, label in enumerate(PRIORITIES):
-                winner = chosen[loss[s, chosen].argmin()]
-                writer.writerow([label, loss[s].argmin() + 1, winner + 1, f"{penalty[s]:.9f}"])
 
 
 if __name__ == "__main__":

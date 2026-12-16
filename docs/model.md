@@ -58,30 +58,22 @@ The original solver source was unavailable. The report gives equations, coeffici
 
 **Two transcription checks.** The [historical top ten](../data/reported.csv) retain the report's count vectors and rounded metrics. In row 8 the printed CHCOO count of one violates the valence balance. Both independent searches yield CH3O in that position, matching all five reported properties. Nine other count vectors match directly. For the heat-capacity-only run, the coefficients sum to 427.60, consistent with the reference minimum. A separate scenario table in the report lists 427.50.
 
-## A MILP for the testing budget
+## Weight sensitivity
 
-The budget model is an extension. Assume equal testing costs and a budget of $K$ distinct designs. Define the signed, normalised objective components from the three terms of $f$ above. Each scenario averages its active components. The scenarios are the original equal-weight case plus the five alternate weight vectors from the report.
+The [six scenarios](../data/weights.csv) reproduce the equal-weight case and five alternatives in the [original results table](../data/reported-weights.csv). Let $z_R$, $z_c$ and $z_\rho$ be the normalised fractions in the equal-weight equation before applying the signs. Each GAMS solve minimises $w_R z_R + w_c z_c + w_\rho z_\rho$ with the same constraints within a specification. Only the objective changes.
 
-For scenario $s$ and candidate $i$, let $r_{si}$ be the difference between its scenario score and the best score in the full feasible pool. A dominated design cannot improve any scenario, so only nondominated designs enter the MILP. A binary variable $x_i$ selects a design. A continuous variable $y_{si}$ assigns scenario $s$ to a selected design.
+| Objective | Signed weights | Replay winner by base rank | Paper winner by base rank |
+|---|---|---:|---:|
+| Equal weights | (1, 1, −1) | 1 | 1 |
+| RED | (1, 0, 0) | 20 | 636 |
+| Heat capacity | (0, 1, 0) | 74 | 2 |
+| Molar density | (0, 0, −1) | 2 | 2 |
+| RED and heat capacity | (1, 1, 0) | 1 | 11 |
+| Heat capacity and density | (0, 1, −1) | 2 | 2 |
 
-$$
-\min t \quad\text{subject to}\quad
-\sum_i x_i=K,\quad
-\sum_i y_{si}=1,\quad
-0\le y_{si}\le x_i,\quad
-\sum_i r_{si}y_{si}\le t\quad\forall s.
-$$
+Each column uses its own equal-weight ordering. Compare [replay group counts](../results/replay-winners.csv) with [paper group counts](../results/paper-winners.csv) to identify a design across specifications. Scores with different active terms have different scales, so compare ranks across scenarios and scores within a scenario.
 
-For fixed $x$, the best assignment puts all weight on a selected candidate with minimum regret. Fractional assignments cannot lower that minimum. After solving for $t^*$, the second solve caps $t$ at $t^*+10^{-8}$ and minimises mean regret. The case with three slots has 17 binary selections, 102 continuous assignments and one worst-case bound in replay mode.
-
-| Slots | Replay ranks selected | Worst regret | Mean regret |
-|---:|---|---:|---:|
-| 1 | 1 | 0.147632 | 0.047717 |
-| 2 | 1, 2 | 0.045895 | 0.009432 |
-| 3 | 1, 2, 74 | 0.010697 | 0.001783 |
-| 4 | 1, 2, 20, 74 | 0 | 0 |
-
-The assumption is that the team will use its best shortlisted design once the priority becomes clear. Regret quantifies exposure to that choice of priorities. It does not measure uncertainty in the property models.
+The [Python analysis](../sensitivity.py) scores every feasible vector, including dominated designs. A rank equals one plus the number of strictly better scores after rounding to 12 decimal places. Ties share a rank (1, 1, 3). A design belongs to the Pareto frontier if no other feasible design matches or improves all three properties and strictly improves at least one. The frontier is a separate summary of the same pool.
 
 ## Verification
 
@@ -89,11 +81,11 @@ Each sorted multiset has a unique split at its midpoint. The Python implementati
 
 | Check | Result |
 |---|---|
-| GAMS 55.1.0 with BARON 26.11.15 | First optimum in [replay](../results/baron-replay.csv) and [paper](../results/baron-paper.csv) |
+| GAMS 55.1.0 with BARON 26.11.15 | Six independent scenario optima per mode, including the equal-weight optimum in [replay](../results/baron-replay.csv) and [paper](../results/baron-paper.csv) |
 | GAMS 55.1.0 with SCIP 10.1.0 | Ten successive optimal solves in [replay](../results/scip-replay.csv) and [paper](../results/scip-paper.csv) |
-| Python 3.12 with NumPy 2.3.5 and SciPy 1.17.0 | Matches all 22 solver rows, with exact integer counts and absolute numerical tolerance of 0.00002 |
+| Python 3.12 with NumPy 2.3.5 and SciPy 1.17.0 | Matches all 32 solver rows, with exact integer counts and absolute numerical tolerance of 0.00002 |
 | Replay against the historical table | All 50 property entries agree within 0.0005 at the displayed precision |
-| Shortlist optimisation | Checked against every three-element frontier subset in each mode, 680 in replay and 1,540 in paper |
+| Replay against the six reported scenarios | All six optimal group-count vectors agree |
 
 The available BARON demo licence reaches its model-size limit after the first cut. SCIP solved the complete top ten. Solver CSV files contain only numerical outputs and group names. For a fresh comparison, substitute `paper` for `replay` in both commands to switch specifications.
 

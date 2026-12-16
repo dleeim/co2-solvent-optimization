@@ -1,7 +1,0 @@
-scenario,unrestricted_rank,shortlist_rank,regret
-Balanced,1,1,0.000000000
-Affinity,636,49,0.071076572
-Heat capacity,2,2,0.000000000
-Density,2,2,0.000000000
-Affinity + heat capacity,11,49,0.064592519
-Heat capacity + density,2,2,0.000000000

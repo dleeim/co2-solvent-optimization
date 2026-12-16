@@ -1,6 +1,7 @@
 # Computer-Aided Molecular Design of Solvents for CO₂ Capture
 
-**Multi-objective optimization in GAMS and Python** · [MINLP formulation](models/design.gms) · [MILP formulation](shortlist.py) · [Model assumptions](docs/model.md)
+**Imperial College London · MEng Chemical Engineering**  
+[GAMS / BARON model](models/design.gms) · [Python sensitivity analysis](sensitivity.py) · [Results](results/replay-winners.csv) · [Model assumptions](docs/model.md)
 
 ## Project summary
 
@@ -10,18 +11,33 @@ Even with only 29 molecular groups and a maximum of ten group occurrences per mo
 
 The original study used **Computer-Aided Molecular Design (CAMD)** to identify promising solvent candidates. A first-order **Group Contribution (GC)** method estimates properties from the types and counts of structural groups. This makes it possible to optimize three solvent properties simultaneously while enforcing molecular feasibility and process operating constraints.
 
-| Optimization problem | Decision | Method |
-|---|---|---|
-| **Original study · MINLP** | Which molecular groups should form the solvent, and how many of each? | Multi-objective mixed-integer nonlinear programming in GAMS with BARON and integer cuts |
-| **Portfolio extension · MILP** | If only three candidates can be tested, which should advance? | Mixed-integer linear programming in Python with SciPy and HiGHS to minimize worst-case regret |
+## How does the preferred solvent change with the objective?
 
-**Key finding.** In the reconstruction that matches the report’s results, 1,403 feasible combinations yield 17 Pareto-efficient designs. The MILP selects designs ranked **1, 2 and 74** under equal weights. Rank 74 earns a place because it has the lowest molar heat capacity. Together, these three designs attain the optimum in five of six weighting scenarios.
+The original study solved a mixed-integer nonlinear program (MINLP) with equal weights and five alternative weight vectors. **Four distinct molecular designs ranked first across the six cases.** The equal-weight winner stayed first when we removed molar density from the objective. When we removed Relative Energy Difference (RED) instead, it fell to sixth.
 
-## 1. MINLP · Multi-objective solvent design
+The [report tables](data/reported-weights.csv) identify the optimal group counts for each case. To measure how far each design moves, this reconstruction ranks **all 1,403 feasible group combinations** under each objective. Design numbers refer to their equal-weight ranks throughout the figure.
+
+![Among 1,403 designs, the equal-weight winner ranks second for RED, 87th for heat capacity and seventh for molar density.](docs/rankings.svg)
+
+### What drives the changes?
+
+| Design | Ranks first when optimizing | RED ↓ | Heat capacity ↓ (J/mol·K) | Molar density ↑ (kmol/m³) |
+|---|---|---:|---:|---:|
+| **#1** | All three properties, or RED and heat capacity | 0.0816 | 442.72 | 6.1425 |
+| **#2** | Density alone, or heat capacity and density | 0.4552 | 441.10 | **6.5317** |
+| **#20** | RED alone | **0.0716** | 448.55 | 4.7326 |
+| **#74** | Heat capacity alone | 0.6948 | **427.60** | 5.5897 |
+
+- **Why #1 beats #2 under equal weights.** Design #2 has 6.3% higher molar density and slightly lower heat capacity. Its RED rises from 0.0816 to 0.4552. Under equal weighting, that penalty outweighs both gains.
+- **Why the single-property winners move so far.** Design #20 achieves the closest Hansen match to CO₂ but ranks 739th for density. Design #74 lowers heat capacity by 3.4% relative to #1, at the cost of a much higher RED.
+
+The [17 Pareto-efficient designs](results/replay-frontier.csv) show the trade-offs among the three properties. The [complete ranking table](results/replay-ranks.csv) uses the full feasible set so that a rank has the same denominator in every scenario. The six cases cover the priorities tested in the study. Other weight combinations may favor other designs.
+
+## Optimization problem · Multi-objective MINLP
 
 ### Objective function
 
-The model minimizes a weighted sum of three normalized properties. The base case assigns equal importance to each property and reverses the sign of molar density so that higher density improves the score.
+The model minimizes a weighted sum of three normalized properties. The [signed weights](data/weights.csv) are ordered as RED, heat capacity and molar density. The base case uses $(1,1,-1)$. A negative density weight rewards higher density. A zero weight removes a term from the objective while leaving the feasibility constraints in place.
 
 | Solvent property | Direction | Relevance to CO₂ capture |
 |---|---|---|
@@ -35,9 +51,9 @@ Let $n_i$ be the number of occurrences of group $i$, $v_i$ its valence and $N=\s
 
 ```math
 \begin{aligned}
-\min \quad & \frac{\mathrm{RED}-0.0716}{0.9284}
-           + \frac{c_p-427.6}{294.15}
-           - \frac{\rho_m-3.8956}{2.6361} \\[4pt]
+\min_{n} \quad & w_R \frac{\mathrm{RED}-0.0716}{0.9284}
+           + w_c \frac{c_p-427.6}{294.15}
+           + w_\rho \frac{\rho_m-3.8956}{2.6361} \\[4pt]
 \text{subject to}\quad
 & n_i\in\mathbb Z_{\ge 0},\quad N\le 10 \\
 & \sum_i (2-v_i)n_i=2 \\
@@ -73,71 +89,32 @@ The written equations and the numerical tables in the original report lead to di
 | Replay | 1,403 | [17](results/replay-frontier.csv) | 0.0816 | 442.72 | 6.143 |
 | Paper | 7,165 | [22](results/paper-frontier.csv) | 0.6030 | 267.72 | 9.718 |
 
-## 2. MILP · Selecting candidates for experimental testing
+## Reproducibility
 
-The original study compared equal weights with five alternative weight vectors. These scenarios produced different preferred solvents. The extension asks how to allocate a fixed testing budget **before the team knows which property will take priority**.
+This repository reconstructs a two-person Imperial College London project from the report and calculation workbook. The original study used GAMS and BARON. The original GAMS source was unavailable. The implementation here adds independent enumeration, full rankings and solver checks.
 
-Each test has the same assumed cost. The shortlist can contain $K$ distinct designs. For scenario $s$, the score $f_{si}$ averages the active signed objective terms for design $i$. Its **regret** is the gap to the best feasible score in that scenario.
+The [verification tests](tests/test_design.py) compare the six BARON optima and the ten equal-weight SCIP solutions in each specification against the [Python search](screen.py). Replay recovers the reported winning group counts in all six cases. The [model notes](docs/model.md#two-specifications) document two transcription discrepancies and the inferred heat-capacity floor.
 
-```math
-r_{si}=f_{si}-\min_{j\in\mathcal F} f_{sj}
-```
+### Run the analysis
 
-The model considers the Pareto frontier $\mathcal P$ of the feasible set $\mathcal F$. Binary $x_i$ selects a design. Continuous $y_{si}$ assigns scenario $s$ to selected designs. The variable $t$ bounds the largest regret across scenarios.
-
-```math
-\begin{aligned}
-\min_{x,y,t}\quad & t\\
-\text{subject to}\quad
-& \sum_{i\in\mathcal P} x_i=K, && x_i\in\{0,1\}\\
-& \sum_{i\in\mathcal P}y_{si}=1 && \forall s\\
-& 0\le y_{si}\le x_i && \forall s,i\\
-& \sum_{i\in\mathcal P}r_{si}y_{si}\le t && \forall s.
-\end{aligned}
-```
-
-All regrets are precomputed constants, so the constraints are linear. For a fixed shortlist, each scenario can assign all its weight to its best available design. A second solve minimizes **mean regret** while keeping the worst case within $10^{-8}$ of the first optimum.
-
-## 3. Results · Three candidates across six weighting scenarios
-
-![Three designs cover five of six priorities. Ranks 1, 2 and 74 are highlighted among 17 nondominated designs in the reconstructed case.](docs/shortlist.svg)
-
-In the replay case, rank 1 minimizes the equal-weight score, rank 2 maximizes molar density and rank 74 minimizes heat capacity. Replacing rank 3 with rank 74 reduces mean regret by **13.0%** while preserving worst-case regret. This percentage measures a change in the normalized objective. It does not estimate energy or cost savings.
-
-| Testing policy | Equal-weight ranks | Scenario optima covered | Worst regret | Mean regret |
-|---|---|---:|---:|---:|
-| Take the top three | 1, 2, 3 | 4 / 6 | 0.010697 | 0.002049 |
-| Optimize three slots | **1, 2, 74** | **5 / 6** | **0.010697** | **0.001783** |
-| Optimize four slots | 1, 2, 20, 74 | 6 / 6 | 0 | 0 |
-
-The fourth slot adds rank 20, which has the lowest RED. [Inspect the scenario assignments](results/replay-budget3.csv).
-
-## 4. Verification and limitations
-
-- **MINLP.** An [independent Python search](screen.py) splits sorted group combinations in half and joins compatible pairs using a spatial index. It matches the [BARON optimum](results/baron-replay.csv) and [SCIP top ten](results/scip-replay.csv) in replay mode, with the same checks passing in paper mode. The BARON demo license limited that solver to the first design.
-- **MILP.** The [test suite](tests/test_design.py) compares both optimization objectives with exhaustive evaluation of all 680 three-design subsets in replay mode and all 1,540 in paper mode.
-
-The study screens group combinations for further evaluation. It does not establish that any candidate outperforms MEA. That comparison would require measurements of CO₂ loading, regeneration energy and solvent degradation, along with confirmation of molecular structure.
-
-## Run locally
-
-Python 3.11 or later. The independent search and shortlist run with NumPy and SciPy.
+With Python 3.11 or later, run the following from the repository root. The output directory receives rankings, winning group counts and the Pareto frontier for each mode.
 
 ```bash
 python -m pip install -r requirements.txt
-python run.py --budget 3
-python run.py --mode paper --budget 3 --output build
+python run.py --output build
+python run.py --mode paper --output build
 python -m unittest discover -s tests -v
 ```
 
-With GAMS and the relevant solver installed, run from the repository root.
+To rebuild the figure from the checked-in results, run `python plot_ranks.py`. With GAMS and the respective solvers installed, verify the heat-capacity optimum and the equal-weight top ten independently.
 
 ```bash
-gams models/design.gms --engine=baron --top=1
+gams models/design.gms --engine=baron --scenario=cp_only
+python run.py --scenario cp_only --check baron-replay-cp_only.csv
 gams models/design.gms --engine=scip --top=10
 python run.py --check scip-replay.csv
 ```
 
-## Project scope
+### Limits of the conclusion
 
-This repository reconstructs a two-person MEng Chemical Engineering project at Imperial College London from the report and calculation workbook. The original study used GAMS and BARON for molecular design. The independent Python search, verification tests and testing-budget MILP are subsequent extensions.
+These rankings describe predicted properties of group-count vectors. Establishing an advantage over MEA would require confirming molecular structures and measuring CO₂ loading, regeneration energy and solvent degradation under comparable process conditions.
